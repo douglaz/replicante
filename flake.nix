@@ -37,7 +37,6 @@
           ];
           
           buildInputs = with pkgs; [
-            sqlite
             openssl
           ];
           
@@ -71,16 +70,6 @@
             rustToolchainMusl
             pkgsStatic.stdenv.cc
           ];
-          
-          buildInputs = with pkgs.pkgsStatic; [
-            sqlite
-          ];
-          
-          # Environment variables for static SQLite
-          SQLITE3_LIB_DIR = "${pkgs.pkgsStatic.sqlite.out}/lib";
-          SQLITE3_INCLUDE_DIR = "${pkgs.pkgsStatic.sqlite.dev}/include";
-          SQLITE3_STATIC = "1";
-          PKG_CONFIG_PATH = "${pkgs.pkgsStatic.sqlite.dev}/lib/pkgconfig";
           
           # Force cargo to use the musl target from .cargo/config.toml
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "${pkgs.pkgsStatic.stdenv.cc}/bin/${pkgs.pkgsStatic.stdenv.cc.targetPrefix}cc";
@@ -276,7 +265,8 @@
             bashInteractive
             rustToolchain
             pkg-config
-            sqlite
+            pkgsStatic.stdenv.cc
+            sqlite # Command-line client
             openssl
             
             # Development tools
@@ -285,12 +275,9 @@
             rust-analyzer
           ];
           
-          # Set environment variables for SQLite linking
-          SQLITE3_LIB_DIR = "${pkgs.pkgsStatic.sqlite.out}/lib";
-          SQLITE3_INCLUDE_DIR = "${pkgs.pkgsStatic.sqlite.dev}/include";
-          SQLITE3_STATIC = "1";
-          PKG_CONFIG_PATH = "${pkgs.pkgsStatic.sqlite.dev}/lib/pkgconfig";
-          
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "${pkgs.pkgsStatic.stdenv.cc}/bin/${pkgs.pkgsStatic.stdenv.cc.targetPrefix}cc";
+          CC_x86_64_unknown_linux_musl = "${pkgs.pkgsStatic.stdenv.cc}/bin/${pkgs.pkgsStatic.stdenv.cc.targetPrefix}cc";
+
           shellHook = ''
             # Set up Git hooks if not already configured
             if [ -d .git ] && [ -d .githooks ]; then

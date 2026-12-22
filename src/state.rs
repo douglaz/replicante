@@ -268,7 +268,8 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
-                let remaining = i64::try_from(max_entries - entries_count).unwrap_or(i64::MAX);
+                let remaining = i64::try_from(max_entries - entries_count)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
                 let memory_iter = stmt.query_map(params![remaining], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -388,7 +389,8 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
-                let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+                let limit = i64::try_from(limit)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
                 let decisions = stmt.query_map(params![limit], |row| {
                     let thought = row.get::<_, String>(0)?;
                     let action = row.get::<_, String>(1)?;
@@ -428,7 +430,8 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
-                let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+                let limit = i64::try_from(limit)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
                 let decisions = stmt.query_map(params![limit], |row| {
                     let id = row.get::<_, i64>(0)?;
                     let thought = row.get::<_, String>(1)?;
@@ -841,6 +844,34 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use tempfile::NamedTempFile;
+
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn oversized_query_limits_return_conversion_errors() -> Result<()> {
+        let state = StateManager::new(":memory:").await?;
+        let limit = (i64::MAX as usize) + 1;
+        for error in [
+            state.get_memory_summary(limit, 1024).await.unwrap_err(),
+            state.get_recent_decisions(limit).await.unwrap_err(),
+            state
+                .get_recent_decisions_structured(limit)
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(error.chain().any(|cause| matches!(
+                cause.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::ToSqlConversionFailure(_))
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sqlite_version_includes_security_fix() {
+        let version = rusqlite::version();
+        println!("Linked SQLite version: {version}");
+        assert!(rusqlite::version_number() >= 3_054_000, "{version}");
+    }
 
     #[tokio::test]
     async fn test_state_manager() -> Result<()> {
