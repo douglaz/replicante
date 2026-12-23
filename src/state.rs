@@ -965,7 +965,7 @@ mod tests {
         let state = StateManager::new(db_path).await?;
 
         // Test parsing of action with parameters
-        let _id1 = state
+        state
             .record_decision(
                 "thought 1",
                 r#"action: use_tool:http:http_get, params: {"url": "https://example.com"}"#,
@@ -974,20 +974,20 @@ mod tests {
             .await?;
 
         // Test parsing of action without parameters
-        let _id2 = state
+        state
             .record_decision("thought 2", "action: wait, params: None", None)
             .await?;
 
         // Test simple action format (without the "action: " prefix)
-        let _id3 = state
-            .record_decision("thought 3", "action: simple_action", None)
+        state
+            .record_decision("thought 3", "simple_action", None)
             .await?;
 
-        let decisions = state.get_recent_decisions_structured(3).await?;
+        let mut decisions = state.get_recent_decisions_structured(3).await?;
         assert_eq!(decisions.len(), 3);
 
-        // Decisions are returned in DESC order (most recent first)
-        // So the actual order is: simple_action (id3), wait (id2), use_tool (id1)
+        // Decisions can share a timestamp. Check parsing in insertion order.
+        decisions.sort_unstable_by_key(|decision| decision.id);
 
         // Check first decision (oldest, with parameters) - id1
         assert_eq!(decisions[0].action, "use_tool:http:http_get");
