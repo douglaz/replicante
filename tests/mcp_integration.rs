@@ -1,6 +1,5 @@
 use anyhow::Result;
 use replicante::mcp::{MCPClient, MCPServerConfig};
-use std::path::PathBuf;
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -14,43 +13,6 @@ use tokio::time::timeout;
 // - Error handling and recovery
 //
 // Tests use debug logging and tracing subscriber for better CI diagnostics.
-
-/// Helper to get the path to compiled binaries
-fn target_binary_path(bin_name: &str) -> String {
-    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("target");
-
-    // Check for the actual target directory based on the build configuration
-    // When using musl target (as configured in .cargo/config.toml), binaries are in a different location
-    let musl_target = "x86_64-unknown-linux-musl";
-    let mut musl_path = path.clone();
-    musl_path.push(musl_target);
-    musl_path.push("debug");
-    musl_path.push(bin_name);
-
-    // Try musl target path first (our default), then fall back to regular debug path
-    if musl_path.exists() {
-        return musl_path.to_string_lossy().to_string();
-    }
-
-    // Fall back to regular debug directory
-    path.push("debug");
-    path.push(bin_name);
-
-    let path_str = path.to_string_lossy().to_string();
-
-    // Check if binary exists and provide helpful error if not
-    if !path.exists() {
-        eprintln!(
-            "Warning: Binary {} not found at {} or {}. Make sure to run 'cargo build --bins' first.",
-            bin_name,
-            musl_path.to_string_lossy(),
-            path_str
-        );
-    }
-
-    path_str
-}
 
 #[tokio::test]
 async fn test_echo_server() -> Result<()> {
@@ -84,7 +46,7 @@ async fn test_mock_server_full_flow() -> Result<()> {
         let configs = vec![MCPServerConfig {
             name: "mock".to_string(),
             transport: "stdio".to_string(),
-            command: target_binary_path("mock-mcp-server"),
+            command: env!("CARGO_BIN_EXE_mock-mcp-server").to_owned(),
             args: vec![],
             retry_attempts: 1,
             retry_delay_ms: 100,
@@ -177,7 +139,7 @@ async fn test_multiple_servers() -> Result<()> {
             MCPServerConfig {
                 name: "mock1".to_string(),
                 transport: "stdio".to_string(),
-                command: target_binary_path("mock-mcp-server"),
+                command: env!("CARGO_BIN_EXE_mock-mcp-server").to_owned(),
                 args: vec![],
                 retry_attempts: 1,
                 retry_delay_ms: 100,
@@ -186,7 +148,7 @@ async fn test_multiple_servers() -> Result<()> {
             MCPServerConfig {
                 name: "mock2".to_string(),
                 transport: "stdio".to_string(),
-                command: target_binary_path("mock-mcp-server"),
+                command: env!("CARGO_BIN_EXE_mock-mcp-server").to_owned(),
                 args: vec![],
                 retry_attempts: 1,
                 retry_delay_ms: 100,
@@ -222,7 +184,7 @@ async fn test_http_mcp_server() -> Result<()> {
         let configs = vec![MCPServerConfig {
             name: "http".to_string(),
             transport: "stdio".to_string(),
-            command: target_binary_path("http-mcp-server"),
+            command: env!("CARGO_BIN_EXE_http-mcp-server").to_owned(),
             args: vec![],
             retry_attempts: 1,
             retry_delay_ms: 100,
