@@ -1,5 +1,5 @@
 # Multi-stage build for Replicante
-FROM rust:1.88-alpine AS builder
+FROM rust:1.89-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache \
