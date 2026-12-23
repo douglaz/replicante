@@ -20,7 +20,7 @@ impl StateManager {
             .context("Failed to open database connection")?;
 
         // Create tables
-        conn.call(|conn| {
+        conn.call(|conn| -> rusqlite::Result<_> {
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS memory (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,7 +101,7 @@ impl StateManager {
         let key_clone = key.to_string();
 
         self.conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Insert or update
                 conn.execute(
                     "INSERT INTO memory (key, value) VALUES (?1, ?2)
@@ -125,7 +125,7 @@ impl StateManager {
 
         let value_str_opt = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare("SELECT value FROM memory WHERE key = ?1")?;
                 let mut rows = stmt.query_map(params![key_clone], |row| row.get::<_, String>(0))?;
 
@@ -153,7 +153,7 @@ impl StateManager {
     pub async fn get_memory(&self) -> Result<Value> {
         let memory = self
             .conn
-            .call(|conn| {
+            .call(|conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare("SELECT key, value FROM memory")?;
                 let memory_iter = stmt.query_map([], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -181,7 +181,7 @@ impl StateManager {
     pub async fn cleanup_old_memory(&self, keep_days: i64) -> Result<usize> {
         let deleted = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Delete old tool results and errors
                 let mut result = conn.execute(
                     "DELETE FROM memory 
@@ -205,7 +205,7 @@ impl StateManager {
     pub async fn get_memory_summary(&self, max_entries: usize, max_size: usize) -> Result<Value> {
         let memory = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 let mut memory = serde_json::Map::new();
                 let mut total_size = 0;
                 let mut entries_count = 0;
@@ -268,7 +268,9 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
-                let memory_iter = stmt.query_map(params![max_entries - entries_count], |row| {
+                let remaining = i64::try_from(max_entries - entries_count)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+                let memory_iter = stmt.query_map(params![remaining], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
@@ -340,7 +342,7 @@ impl StateManager {
 
         let id = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 conn.execute(
                     "INSERT INTO decisions (thought, action, result) VALUES (?1, ?2, ?3)",
                     params![thought_clone, action_clone, result_clone],
@@ -362,7 +364,7 @@ impl StateManager {
         let result_json = serde_json::to_string(result)?;
 
         self.conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 conn.execute(
                     "UPDATE decisions SET result = ?1 WHERE id = ?2",
                     params![result_json, decision_id],
@@ -379,7 +381,7 @@ impl StateManager {
     pub async fn get_recent_decisions(&self, limit: usize) -> Result<Vec<String>> {
         let decisions = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare(
                     "SELECT thought, action, result, created_at 
                      FROM decisions 
@@ -387,6 +389,8 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
+                let limit = i64::try_from(limit)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
                 let decisions = stmt.query_map(params![limit], |row| {
                     let thought = row.get::<_, String>(0)?;
                     let action = row.get::<_, String>(1)?;
@@ -418,7 +422,7 @@ impl StateManager {
     ) -> Result<Vec<DecisionRecord>> {
         let decisions = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare(
                     "SELECT id, thought, action, result, created_at 
                      FROM decisions 
@@ -426,6 +430,8 @@ impl StateManager {
                      LIMIT ?1",
                 )?;
 
+                let limit = i64::try_from(limit)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
                 let decisions = stmt.query_map(params![limit], |row| {
                     let id = row.get::<_, i64>(0)?;
                     let thought = row.get::<_, String>(1)?;
@@ -509,7 +515,7 @@ impl StateManager {
         let description_clone = description.map(|s| s.to_string());
 
         self.conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Check if capability exists
                 let mut stmt =
                     conn.prepare("SELECT id, success_rate FROM capabilities WHERE tool_name = ?1")?;
@@ -563,7 +569,7 @@ impl StateManager {
     pub async fn get_capabilities(&self) -> Result<Vec<(String, Option<String>, Option<f64>)>> {
         let capabilities = self
             .conn
-            .call(|conn| {
+            .call(|conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare(
                     "SELECT tool_name, description, success_rate 
                      FROM capabilities 
@@ -607,7 +613,7 @@ impl StateManager {
         let outcome_clone = outcome.map(|s| s.to_string());
 
         self.conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Check if similar pattern exists
                 let mut stmt = conn.prepare(
                     "SELECT id, occurrence_count, confidence 
@@ -679,7 +685,7 @@ impl StateManager {
 
         let result = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 let mut stmt = conn.prepare(
                     "SELECT action, confidence 
                      FROM action_patterns 
@@ -706,7 +712,7 @@ impl StateManager {
         let metric_name_clone = metric_name.to_string();
 
         self.conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Check if metric exists
                 let mut stmt = conn.prepare(
                     "SELECT metric_value, sample_count FROM learning_metrics WHERE metric_name = ?1"
@@ -751,7 +757,7 @@ impl StateManager {
     pub async fn get_learning_metrics(&self) -> Result<HashMap<String, f64>> {
         let metrics = self
             .conn
-            .call(|conn| {
+            .call(|conn| -> rusqlite::Result<_> {
                 let mut stmt =
                     conn.prepare("SELECT metric_name, metric_value FROM learning_metrics")?;
 
@@ -776,7 +782,7 @@ impl StateManager {
     pub async fn analyze_decision_patterns(&self, lookback_hours: i64) -> Result<Value> {
         let analysis = self
             .conn
-            .call(move |conn| {
+            .call(move |conn| -> rusqlite::Result<_> {
                 // Analyze success patterns
                 let mut success_stmt = conn.prepare(
                     "SELECT pattern_type, COUNT(*) as count, AVG(confidence) as avg_confidence 
@@ -838,6 +844,34 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use tempfile::NamedTempFile;
+
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn oversized_query_limits_return_conversion_errors() -> Result<()> {
+        let state = StateManager::new(":memory:").await?;
+        let limit = (i64::MAX as usize) + 1;
+        for error in [
+            state.get_memory_summary(limit, 1024).await.unwrap_err(),
+            state.get_recent_decisions(limit).await.unwrap_err(),
+            state
+                .get_recent_decisions_structured(limit)
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(error.chain().any(|cause| matches!(
+                cause.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::ToSqlConversionFailure(_))
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sqlite_version_includes_security_fix() {
+        let version = rusqlite::version();
+        println!("Linked SQLite version: {version}");
+        assert!(rusqlite::version_number() >= 3_054_000, "{version}");
+    }
 
     #[tokio::test]
     async fn test_state_manager() -> Result<()> {
@@ -931,7 +965,7 @@ mod tests {
         let state = StateManager::new(db_path).await?;
 
         // Test parsing of action with parameters
-        let _id1 = state
+        state
             .record_decision(
                 "thought 1",
                 r#"action: use_tool:http:http_get, params: {"url": "https://example.com"}"#,
@@ -940,20 +974,20 @@ mod tests {
             .await?;
 
         // Test parsing of action without parameters
-        let _id2 = state
+        state
             .record_decision("thought 2", "action: wait, params: None", None)
             .await?;
 
         // Test simple action format (without the "action: " prefix)
-        let _id3 = state
-            .record_decision("thought 3", "action: simple_action", None)
+        state
+            .record_decision("thought 3", "simple_action", None)
             .await?;
 
-        let decisions = state.get_recent_decisions_structured(3).await?;
+        let mut decisions = state.get_recent_decisions_structured(3).await?;
         assert_eq!(decisions.len(), 3);
 
-        // Decisions are returned in DESC order (most recent first)
-        // So the actual order is: simple_action (id3), wait (id2), use_tool (id1)
+        // Decisions can share a timestamp. Check parsing in insertion order.
+        decisions.sort_unstable_by_key(|decision| decision.id);
 
         // Check first decision (oldest, with parameters) - id1
         assert_eq!(decisions[0].action, "use_tool:http:http_get");
